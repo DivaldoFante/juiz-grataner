@@ -20,7 +20,7 @@ def carregar_usuarios():
     return {
         "admin": {
             "nome": "Administrador GRATANER",
-            "criatorio": "Criatorio GRATANER - Garca/SP",
+            "criatorio": "Criatorio GRATANER - Dracena/SP",
             "whatsapp": "-",
             "senha": SENHA_ADMIN,
             "data": "Sistema"
