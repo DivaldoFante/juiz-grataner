@@ -10,6 +10,36 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PASTA_SUMULAS = os.path.join(BASE_DIR, "sumulas_geradas")
 os.makedirs(PASTA_SUMULAS, exist_ok=True)
 
+def avaliar_canto_flauta(ty, sr, voz_bruta):
+    # Analisa canto livre (Categoria C - Flauta): riqueza melodica, pureza flautada e ausencia de batidas secas
+    stft = np.abs(librosa.stft(ty))
+    freqs = librosa.fft_frequencies(sr=sr)
+    stft[freqs < 1800, :] = 0
+
+    # 1. Variacao melodica (desvio padrao da frequencia dominante flautada)
+    centroide = librosa.feature.spectral_centroid(S=stft + 1e-6, sr=sr)[0]
+    centroide_ativo = centroide[centroide > 1800]
+    variacao_hz = np.std(centroide_ativo) if len(centroide_ativo) > 5 else 0.0
+    dur = librosa.get_duration(y=ty, sr=sr)
+
+    # Melodia rica (variacao > 450Hz e duracao >= 3.2s) pontua perto de 4.0
+    nota_melodia = min(4.0, (min(variacao_hz, 650.0) / 650.0) * 3.0 + (1.0 if dur >= 3.2 else 0.4))
+
+    # 2. Pureza Flautada / Ausencia de notas batidas secas (ataques bruscos)
+    ataques = librosa.onset.onset_detect(y=ty, sr=sr, delta=0.22, wait=6)
+    taxa_batidas = len(ataques) / max(1.0, dur)
+    # Flauta pura tem transicoes suaves (taxa_batidas < 2.2/s); batidas secas descontam pontos
+    penalidade_batida = max(0.0, (taxa_batidas - 2.2) * 0.45)
+    nota_pureza = max(0.0, min(2.0, 2.0 - penalidade_batida))
+
+    # 3. Andamento e Fluidez
+    nota_andamento = 2.0 if dur >= 3.0 else max(0.8, (dur / 3.0) * 2.0)
+
+    # 4. Voz Melodica e Maviosa
+    nota_voz = max(0.0, min(2.0, (voz_bruta - 0.95) * 2.4))
+
+    detalhe = f"Variacao Melodica: {variacao_hz:.0f}Hz | Pureza Flautada: {nota_pureza:.2f}/2.0 | Duracao: {dur:.2f}s"
+    return nota_melodia, nota_pureza, nota_andamento, nota_voz, detalhe
 
 def avaliar_bloco(bloco, y_bloco, sr, banco, eh_mogiana=False, rep=False):
     linhas, soma_notas, faltas, imprecisas, desc, mot, fim_q = [], 0.0, 0, 0, False, "", len(bloco)
@@ -67,9 +97,11 @@ def fatiar_ciclos_reais(ass, ty, dur, banco, eh_mogiana=False):
     return ciclos
 
 def processar_julgamento(caminho_audio, dados_ficha):
-    eh_mogiana = "Mogiana" in dados_ficha["categoria"]
-    pasta_cat = "MOGIANA" if eh_mogiana else "GOIANO"
-    banco = carregar_banco_mestres(pasta_cat)
+    cat = dados_ficha["categoria"]
+    eh_flauta = "Flauta" in cat
+    eh_mogiana = "Mogiana" in cat
+    pasta_cat = "FLAUTA" if eh_flauta else ("MOGIANA" if eh_mogiana else "GOIANO")
+
     y, sr = librosa.load(caminho_audio, sr=22050, mono=True, duration=900.0)
     tot_s = librosa.get_duration(y=y, sr=sr)
     eventos = agrupar_eventos(y, sr)
@@ -77,25 +109,38 @@ def processar_julgamento(caminho_audio, dados_ficha):
     cantos = [(i, f) for i, f in eventos if (f - i) / sr >= 2.5]
     rel, est_l, harm_l, and_l, voz_l, validos, seq_4 = [], [], [], [], [], 0, 0
 
-    for idx, (ini, fim) in enumerate(cantos, 1):
-        ty = np.pad(y[ini:fim], (0, int(0.25 * sr)), mode='constant')
-        dur = (fim - ini) / sr
-        ass, voz_bruta = extrair_vetor(ty, sr)
-        q_voz = max(0.0, min(2.0, (voz_bruta - 0.95) * 2.4))
-        ciclos = fatiar_ciclos_reais(ass, ty, dur, banco, eh_mogiana)
-        rel.append(f"\n  [CANTO #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d} | Duracao: {dur:.2f}s | Ciclos: {len(ciclos)}]")
-        cantos_seq = 0
-        for c_i, (c_ass, c_y, eh_rep) in enumerate(ciclos, 1):
-            e_c, h_c, a_c, l_c, d_c, mt_c, _ = avaliar_bloco(c_ass, c_y, sr, banco, eh_mogiana, eh_rep)
-            ret_txt = "TI QUE TI" if eh_mogiana else "TI-TCHE-QUI"
-            tit = f"ABERTURA ({len(banco)} BLOCOS)" if not eh_rep else f"REPETICAO #{c_i-1} (RETORNO {ret_txt})"
-            rel.append(f"\n    >>> {tit} <<<\n" + "\n".join(l_c))
-            if d_c: rel.append(f"\n    -> DESCLASSIFICADO ({mt_c})\n")
-            else:
-                est_l.append(e_c); harm_l.append(h_c); and_l.append(a_c)
-                if not eh_rep: voz_l.append(q_voz)
-                validos += 1; cantos_seq += 1
-        if cantos_seq >= 4: seq_4 += 1
+    if eh_flauta:
+        for idx, (ini, fim) in enumerate(cantos, 1):
+            ty = y[ini:fim]
+            _, voz_bruta = extrair_vetor(ty, sr)
+            e_f, h_f, a_f, v_f, det = avaliar_canto_flauta(ty, sr, voz_bruta)
+            est_l.append(e_f); harm_l.append(h_f); and_l.append(a_f); voz_l.append(v_f)
+            validos += 1
+            rel.append(f"\n  [CANTO FLAUTA #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d}] -> {det} | Nota: {(e_f+h_f+a_f+v_f):.2f}/10.0")
+        mod = "C - CANTO FLAUTA (MELODIA LIVRE)"
+    else:
+        banco = carregar_banco_mestres(pasta_cat)
+        for idx, (ini, fim) in enumerate(cantos, 1):
+            ty = np.pad(y[ini:fim], (0, int(0.25 * sr)), mode='constant')
+            dur = (fim - ini) / sr
+            ass, voz_bruta = extrair_vetor(ty, sr)
+            q_voz = max(0.0, min(2.0, (voz_bruta - 0.95) * 2.4))
+            ciclos = fatiar_ciclos_reais(ass, ty, dur, banco, eh_mogiana)
+            rel.append(f"\n  [CANTO #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d} | Duracao: {dur:.2f}s | Ciclos: {len(ciclos)}]")
+            cantos_seq = 0
+            for c_i, (c_ass, c_y, eh_rep) in enumerate(ciclos, 1):
+                e_c, h_c, a_c, l_c, d_c, mt_c, _ = avaliar_bloco(c_ass, c_y, sr, banco, eh_mogiana, eh_rep)
+                ret_txt = "TI QUE TI" if eh_mogiana else "TI-TCHE-QUI"
+                tit = f"ABERTURA ({len(banco)} BLOCOS)" if not eh_rep else f"REPETICAO #{c_i-1} (RETORNO {ret_txt})"
+                rel.append(f"\n    >>> {tit} <<<\n" + "\n".join(l_c))
+                if d_c: rel.append(f"\n    -> DESCLASSIFICADO ({mt_c})\n")
+                else:
+                    est_l.append(e_c); harm_l.append(h_c); and_l.append(a_c)
+                    if not eh_rep: voz_l.append(q_voz)
+                    validos += 1; cantos_seq += 1
+            if cantos_seq >= 4: seq_4 += 1
+        pref = "B" if eh_mogiana else "A"
+        mod = f"{pref}2 - COM REPETICAO" if (seq_4 >= 2 or validos >= 6) else f"{pref}1 - SEM REPETICAO"
 
     q_est = sum(est_l)/len(est_l) if est_l else 0.0
     q_har = sum(harm_l)/len(harm_l) if harm_l else 0.0
@@ -103,21 +148,19 @@ def processar_julgamento(caminho_audio, dados_ficha):
     q_v = sum(voz_l)/len(voz_l) if voz_l else 0.0
     nota_desemp = validos / 25.0
     nota_final = q_est + q_har + q_and + q_v + nota_desemp
-    pref = "B" if eh_mogiana else "A"
-    mod = f"{pref}2 - COM REPETICAO" if (seq_4 >= 2 or validos >= 6) else f"{pref}1 - SEM REPETICAO"
 
     sumula = (
         f"============================================================================\n"
-        f"SUMULA OFICIAL GRATANER - {dados_ficha['categoria']}\n"
+        f"SUMULA OFICIAL GRATANER - {cat}\n"
         f"Data/Hora: {datetime.now().strftime('%d/%m/%Y %H:%M')} | Modalidade: {mod}\n"
         f"Passaro: {dados_ficha['passaro']} | Anilha: {dados_ficha['anilha']}\n"
         f"Proprietario: {dados_ficha['proprietario']} | Tempo: {int(tot_s//60):02d}m {int(tot_s%60):02d}s | Chamadas: {chamadas}\n"
         f"----------------------------------------------------------------------------{''.join(rel)}\n"
         f"----------------------------------------------------------------------------\n"
         f"APURACAO OFICIAL GRATANER:\n"
-        f"  a) Estrutura / Partitura (0 a 4.0) : +{q_est:.2f}\n"
-        f"  b) Harmonia / Coesao     (0 a 2.0) : +{q_har:.2f}\n"
-        f"  c) Andamento / Execucao  (0 a 2.0) : +{q_and:.2f}\n"
+        f"  a) Melodia / Partitura   (0 a 4.0) : +{q_est:.2f}\n"
+        f"  b) Pureza / Harmonia     (0 a 2.0) : +{q_har:.2f}\n"
+        f"  c) Andamento / Fluidez   (0 a 2.0) : +{q_and:.2f}\n"
         f"  d) Voz Melodica/Maviosa  (0 a 2.0) : +{q_v:.2f}\n"
         f"  (+) Nota Desempenho ({validos} cantos / 25): +{nota_desemp:.2f}\n"
         f"NOTA FINAL OFICIAL GRATANER          : {nota_final:.2f} pontos\n"
