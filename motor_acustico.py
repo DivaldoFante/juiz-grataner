@@ -20,20 +20,25 @@ def carregar_banco_mestres(subpasta_categoria="GOIANO"):
     pasta_cat = os.path.join(PASTA_BASE_PARTITURA, subpasta_categoria)
     if not os.path.exists(pasta_cat):
         pasta_cat = PASTA_BASE_PARTITURA
-    subpastas = [d for d in sorted(os.listdir(pasta_cat), key=ordem_natural) if os.path.isdir(os.path.join(pasta_cat, d))]
-    if not subpastas:
-        subpastas = [""]
     banco = {}
-    for sp in subpastas:
-        caminho_sp = os.path.join(pasta_cat, sp)
-        nome_mestre = sp if sp else f"Mestre_{subpasta_categoria}"
-        arqs = sorted([f for f in os.listdir(caminho_sp) if f.lower().endswith(('.wav', '.mp3'))], key=ordem_natural)
-        for idx, f in enumerate(arqs, 1):
-            y, sr = librosa.load(os.path.join(caminho_sp, f), sr=22050, mono=True)
+    for raiz, dirs, arquivos in os.walk(pasta_cat):
+        dirs.sort(key=ordem_natural)
+        arqs_audio = sorted([f for f in arquivos if f.lower().endswith(('.wav', '.mp3'))], key=ordem_natural)
+        if not arqs_audio:
+            continue
+        nome_mestre = os.path.basename(raiz)
+        if nome_mestre.upper() == subpasta_categoria.upper():
+            nome_mestre = f"Mestre_{subpasta_categoria}"
+        for idx, f in enumerate(arqs_audio, 1):
+            caminho_arq = os.path.join(raiz, f)
+            if os.path.getsize(caminho_arq) < 1000:
+                continue
+            y, sr = librosa.load(caminho_arq, sr=22050, mono=True)
             y_limpo, _ = librosa.effects.trim(y, top_db=30)
             ass, _ = extrair_vetor(y_limpo, sr)
             banco.setdefault(idx, []).append((nome_mestre, os.path.splitext(f)[0], ass))
     return banco
+
 
 def agrupar_eventos(y, sr):
     brutos = librosa.effects.split(y, top_db=30, frame_length=2048, hop_length=512)
