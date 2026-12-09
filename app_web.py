@@ -4,7 +4,6 @@ from julgador_cobrap import processar_julgamento
 
 st.set_page_config(page_title="Juiz Digital GRATANER", page_icon="🐦", layout="centered")
 
-# Defina aqui a senha de acesso para seus amigos criadores
 SENHA_ACESSO = os.environ.get("SENHA_GRATANER", "GRATANER2026")
 
 if "autenticado" not in st.session_state:
@@ -22,21 +21,27 @@ if not st.session_state.autenticado:
             st.error("Senha incorreta. Solicite a senha ao administrador GRATANER.")
     st.stop()
 
-# --- TELA PRINCIPAL APOS LOGIN ---
 st.title("🐦 Juiz Digital GRATANER")
-st.caption("Sistema Inteligente de Avaliacao de Canto de Bicudo (Goiano e Alta Mogiana)")
+st.caption("Sistema Inteligente de Avaliacao de Canto de Bicudo (Goiano, Alta Mogiana e Flauta)")
 
 with st.expander("📋 Ficha de Inscricao do Passaro", expanded=True):
     col1, col2 = st.columns(2)
     with col1:
-        categoria = st.selectbox("Categoria:", ["Categoria A - Classico Goiano", "Categoria B - Classico Alta Mogiana"])
+        categoria = st.selectbox(
+            "Categoria:",
+            [
+                "Categoria A - Classico Goiano",
+                "Categoria B - Classico Alta Mogiana",
+                "Categoria C - Canto Flauta (Melodia Livre)"
+            ]
+        )
         anilha = st.text_input("Anilha:", placeholder="Ex: BR 12345")
     with col2:
         passaro = st.text_input("Nome do Passaro:", value="Bicudo Competidor")
         proprietario = st.text_input("Proprietario / Criatorio:", placeholder="Ex: Criatorio GRATANER")
 
 st.subheader("🎙️ Enviar ou Gravar Canto para Avaliacao")
-aba1, aba2 = st.tabs(["📁 Enviar Arquivo (.WAV / .MP3)", "🎤 Gravar Direto pelo Microfone"])
+aba1, aba2 = st.tabs(["📁 Enviar Arquivo (.WAV / .MP3 / .OGG)", "🎤 Gravar Direto pelo Microfone"])
 
 arquivo_audio = None
 nome_origem = "audio_gravado.wav"
