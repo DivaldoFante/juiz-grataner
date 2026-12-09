@@ -3,7 +3,7 @@ from datetime import datetime
 import streamlit as st
 from julgador_cobrap import processar_julgamento
 
-st.set_page_config(page_title="Juiz Digital GRATANER", page_icon="🐦", layout="centered")
+st.set_page_config(page_title="Juiz Digital GRATANER", page_icon="🐦", layout="wide")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ARQ_USUARIOS = os.path.join(BASE_DIR, "criadores_cadastrados.json")
@@ -157,7 +157,7 @@ if arquivo_audio is not None:
                 }
                 sumula_txt, _ = processar_julgamento(caminho_tmp, ficha)
                 st.success("✅ Julgamento concluído com sucesso!")
-                st.code(sumula_txt, language="text")
+               st.text_area("📄 Súmula Oficial Completa:", value=sumula_txt, height=520)
                 st.download_button(
                     label="📥 Baixar Súmula Oficial (.TXT)",
                     data=sumula_txt.encode("utf-8"),
