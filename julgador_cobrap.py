@@ -1,5 +1,6 @@
 import os, warnings
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+FUSO_BR = timezone(timedelta(hours=-3))
 import librosa
 import numpy as np
 from motor_acustico import extrair_vetor, carregar_banco_mestres, agrupar_eventos, buscar_melhor_mestre, avaliar_quem_mestres, detectar_cortes_reais_quem
