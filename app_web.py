@@ -36,7 +36,6 @@ usuarios = carregar_usuarios()
 if "usuario_logado" not in st.session_state:
     st.session_state.usuario_logado = None
 
-# --- TELA DE LOGIN E CADASTRO OBRIGATORIO ---
 if st.session_state.usuario_logado is None:
     st.title("🔒 Juiz Digital GRATANER")
     st.caption("Acesso exclusivo para criadores cadastrados")
@@ -83,9 +82,8 @@ if st.session_state.usuario_logado is None:
                 st.rerun()
     st.stop()
 
-# --- AREA LOGADA ---
 dados_user = usuarios[st.session_state.usuario_logado]
-col_top1, col_top2 = st.columns([4, 1])
+col_top1, col_top2 = st.columns([5, 1])
 with col_top1:
     st.title("🐦 Juiz Digital GRATANER")
     st.caption(f"Criador: **{dados_user['nome']}** | {dados_user['criatorio']}")
@@ -94,7 +92,6 @@ with col_top2:
         st.session_state.usuario_logado = None
         st.rerun()
 
-# Painel exclusivo para voce (usuario admin) ver quem se cadastrou
 if st.session_state.usuario_logado == "admin":
     with st.expander("👥 Painel Administrativo: Criadores Cadastrados", expanded=False):
         for u_id, info in usuarios.items():
@@ -157,7 +154,7 @@ if arquivo_audio is not None:
                 }
                 sumula_txt, _ = processar_julgamento(caminho_tmp, ficha)
                 st.success("✅ Julgamento concluído com sucesso!")
-               st.text_area("📄 Súmula Oficial Completa:", value=sumula_txt, height=520)
+                st.text_area("📄 Súmula Oficial Completa:", value=sumula_txt, height=520)
                 st.download_button(
                     label="📥 Baixar Súmula Oficial (.TXT)",
                     data=sumula_txt.encode("utf-8"),
