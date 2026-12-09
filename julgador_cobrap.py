@@ -153,7 +153,7 @@ def processar_julgamento(caminho_audio, dados_ficha):
     sumula = (
         f"============================================================================\n"
         f"SUMULA OFICIAL GRATANER - {cat}\n"
-        f"Data/Hora: {datetime.now().strftime('%d/%m/%Y %H:%M')} | Modalidade: {mod}\n"
+        f"Data/Hora: {datetime.now(FUSO_BR).strftime('%d/%m/%Y %H:%M')} | Modalidade: {mod}\n"
         f"Passaro: {dados_ficha['passaro']} | Anilha: {dados_ficha['anilha']}\n"
         f"Proprietario: {dados_ficha['proprietario']} | Tempo: {int(tot_s//60):02d}m {int(tot_s%60):02d}s | Chamadas: {chamadas}\n"
         f"----------------------------------------------------------------------------{''.join(rel)}\n"
