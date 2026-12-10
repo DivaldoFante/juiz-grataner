@@ -41,11 +41,13 @@ def avaliar_bloco(bloco, y_bloco, sr, banco, modo="GOIANO", rep=False):
         if num == ult:
             custo, qtd, fim_q, ref_m = avaliar_quem_mestres(banco[ult], bloco, y_bloco, sr)
             nome_n = banco[ult][0][1]
-            if qtd < 2 or custo > 0.41:
+            lim_fim = 0.49 if eh_cur else 0.41
+            piso_fim = 0.36 if eh_cur else 0.30
+            if qtd < 2 or custo > lim_fim:
                 nota, st, desc, mot = 0.0, f"DESCLASSIFICADO ({qtd} {lbl_fim})", True, msg_desc
             else:
                 bonus = min(0.5, (qtd - 2) * 0.15) if eh_cur else 0.0
-                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - 0.30) * 55.0) + bonus))
+                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - piso_fim) * 45.0) + bonus))
                 st = f"OK ({qtd}x {lbl_fim} | Ref:{ref_m})" if nota >= 7.5 else f"SUJO ({qtd}x {lbl_fim} | Ref:{ref_m})"
                 if nota < 7.5: imp += 1
         else:
