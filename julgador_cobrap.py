@@ -77,7 +77,7 @@ def fatiar_ciclos_reais(ass, ty, dur, banco, modo="GOIANO"):
         eh_rep = (idx_c > 0)
         if eh_rep and (fim_f - ini_f) < min_fr:
             continue
-                eh_ultimo = (idx_c == len(cortes) - 1)
+        eh_ultimo = (idx_c == len(cortes) - 1)
         fs, fe = (max(0, ini_f - 6) if eh_rep else 0), (len(ass) if eh_ultimo else min(len(ass), fim_f + 4))
         ys, ye = int(len(ty) * (fs / max(1, len(ass)))), int(len(ty) * (fe / max(1, len(ass))))
         ciclos.append((ass[fs:fe], ty[ys:ye], eh_rep))
