@@ -1,173 +1,172 @@
 import os, warnings
 from datetime import datetime, timezone, timedelta
-FUSO_BR = timezone(timedelta(hours=-3))
 import librosa
 import numpy as np
 from motor_acustico import extrair_vetor, carregar_banco_mestres, agrupar_eventos, buscar_melhor_mestre, avaliar_quem_mestres, detectar_cortes_reais_quem
 
 warnings.filterwarnings("ignore")
 
+FUSO_BR = timezone(timedelta(hours=-3))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PASTA_SUMULAS = os.path.join(BASE_DIR, "sumulas_geradas")
 os.makedirs(PASTA_SUMULAS, exist_ok=True)
 
 def avaliar_canto_flauta(ty, sr, voz_bruta):
-    # Analisa canto livre (Categoria C - Flauta): riqueza melodica, pureza flautada e ausencia de batidas secas
     stft = np.abs(librosa.stft(ty))
-    freqs = librosa.fft_frequencies(sr=sr)
-    stft[freqs < 1800, :] = 0
-
-    # 1. Variacao melodica (desvio padrao da frequencia dominante flautada)
+    stft[librosa.fft_frequencies(sr=sr) < 1800, :] = 0
     centroide = librosa.feature.spectral_centroid(S=stft + 1e-6, sr=sr)[0]
-    centroide_ativo = centroide[centroide > 1800]
-    variacao_hz = np.std(centroide_ativo) if len(centroide_ativo) > 5 else 0.0
+    c_ativo = centroide[centroide > 1800]
+    var_hz = np.std(c_ativo) if len(c_ativo) > 5 else 0.0
     dur = librosa.get_duration(y=ty, sr=sr)
+    n_mel = min(4.0, (min(var_hz, 650.0) / 650.0) * 3.0 + (1.0 if dur >= 3.2 else 0.4))
+    taxa = len(librosa.onset.onset_detect(y=ty, sr=sr, delta=0.22, wait=6)) / max(1.0, dur)
+    n_pur = max(0.0, min(2.0, 2.0 - max(0.0, (taxa - 2.2) * 0.45)))
+    n_and = 2.0 if dur >= 3.0 else max(0.8, (dur / 3.0) * 2.0)
+    n_voz = max(0.0, min(2.0, (voz_bruta - 0.95) * 2.4))
+    return n_mel, n_pur, n_and, n_voz, f"Variacao: {var_hz:.0f}Hz | Pureza: {n_pur:.2f}/2.0 | Dur: {dur:.2f}s"
 
-    # Melodia rica (variacao > 450Hz e duracao >= 3.2s) pontua perto de 4.0
-    nota_melodia = min(4.0, (min(variacao_hz, 650.0) / 650.0) * 3.0 + (1.0 if dur >= 3.2 else 0.4))
-
-    # 2. Pureza Flautada / Ausencia de notas batidas secas (ataques bruscos)
-    ataques = librosa.onset.onset_detect(y=ty, sr=sr, delta=0.22, wait=6)
-    taxa_batidas = len(ataques) / max(1.0, dur)
-    # Flauta pura tem transicoes suaves (taxa_batidas < 2.2/s); batidas secas descontam pontos
-    penalidade_batida = max(0.0, (taxa_batidas - 2.2) * 0.45)
-    nota_pureza = max(0.0, min(2.0, 2.0 - penalidade_batida))
-
-    # 3. Andamento e Fluidez
-    nota_andamento = 2.0 if dur >= 3.0 else max(0.8, (dur / 3.0) * 2.0)
-
-    # 4. Voz Melodica e Maviosa
-    nota_voz = max(0.0, min(2.0, (voz_bruta - 0.95) * 2.4))
-
-    detalhe = f"Variacao Melodica: {variacao_hz:.0f}Hz | Pureza Flautada: {nota_pureza:.2f}/2.0 | Duracao: {dur:.2f}s"
-    return nota_melodia, nota_pureza, nota_andamento, nota_voz, detalhe
-
-def avaliar_bloco(bloco, y_bloco, sr, banco, eh_mogiana=False, rep=False):
-    linhas, soma_notas, faltas, imprecisas, desc, mot, fim_q = [], 0.0, 0, 0, False, "", len(bloco)
-    todos_indices = sorted(banco.keys())
-    ultimo_num = todos_indices[-1]
-    indices = [k for k in todos_indices if k > (2 if eh_mogiana else 1)] if rep else todos_indices
-    obrig = [3, 5, ultimo_num] if not eh_mogiana else [3, 4, 8, 9, ultimo_num]
+def avaliar_bloco(bloco, y_bloco, sr, banco, modo="GOIANO", rep=False):
+    linhas, soma, faltas, imp, desc, mot, fim_q = [], 0.0, 0, 0, False, "", len(bloco)
+    todos = sorted(banco.keys())
+    ult = todos[-1]
+    eh_mog, eh_cur = (modo == "MOGIANA"), (modo == "CURIO_PRAIA")
+    indices = [k for k in todos if k > (2 if eh_mog else 1)] if rep else todos
+    obrig = [1, 3, 8, 10, ult] if eh_cur else ([3, 4, 8, 9, ult] if eh_mog else [3, 5, ult])
+    lbl_fim = "batidas praia" if eh_cur else "'quem'"
+    msg_desc = "Menos de 2 Batidas de Praia no fechamento" if eh_cur else "Ausencia na divisao quem-quem-quem"
+    ent_ok = True
 
     for pos_i, num in enumerate(indices):
         tag = " [OBRIG]" if num in obrig else ""
-        if num == ultimo_num:
-            custo, qtd, fim_q, ref_m = avaliar_quem_mestres(banco[ultimo_num], bloco, y_bloco, sr)
-            nome_n = banco[ultimo_num][0][1]
-            if qtd < 2 or custo > 0.39:
-                nota, st, desc, mot = 0.0, f"DESCLASSIFICADO ({qtd} 'quem')", True, "Ausencia/falha na divisao quem-quem-quem"
+        if num == ult:
+            custo, qtd, fim_q, ref_m = avaliar_quem_mestres(banco[ult], bloco, y_bloco, sr)
+            nome_n = banco[ult][0][1]
+            if qtd < 2 or custo > 0.41:
+                nota, st, desc, mot = 0.0, f"DESCLASSIFICADO ({qtd} {lbl_fim})", True, msg_desc
             else:
-                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - 0.30) * 55.0)))
-                st = f"OK ({qtd}x 'quem' | Ref:{ref_m})" if nota >= 7.5 else f"SUJO ({qtd}x 'quem' | Ref:{ref_m})"
-                if nota < 7.5: imprecisas += 1
+                bonus = min(0.5, (qtd - 2) * 0.15) if eh_cur else 0.0
+                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - 0.30) * 55.0) + bonus))
+                st = f"OK ({qtd}x {lbl_fim} | Ref:{ref_m})" if nota >= 7.5 else f"SUJO ({qtd}x {lbl_fim} | Ref:{ref_m})"
+                if nota < 7.5: imp += 1
         else:
             custo, ref_m, nome_n = buscar_melhor_mestre(banco[num], bloco, pos_i / max(1, len(indices)))
-            if custo > 0.44:
+            if custo > 0.45:
                 nota, st, faltas = 0.0, "FALTOU/ERROU", faltas + 1
-                if num in obrig: imprecisas += 1.5
+                if num == 1 and not rep: ent_ok = False
+                if num in obrig: imp += 1.5
             else:
-                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - 0.13) * 38.0)))
+                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - 0.14) * 38.0)))
                 if nota >= 7.5: st = f"OK (Ref:{ref_m})"
-                elif nota >= 4.5: st = f"IMPRECISA (Ref:{ref_m})"; imprecisas += 1
-                else: st = f"SUJA/FALHA (Ref:{ref_m})"; imprecisas += 1.5
-        soma_notas += nota
+                elif nota >= 4.5: st = f"IMPRECISA (Ref:{ref_m})"; imp += 1
+                else: st = f"SUJA/FALHA (Ref:{ref_m})"; imp += 1.5
+        soma += nota
         linhas.append(f"    - {nome_n:<22}{tag:<8}: {nota:5.2f}/10 [{st} | Desvio:{custo:.3f}]")
     if desc:
-        return 0.0, 0.0, 0.0, linhas, True, mot, fim_q
-    media_10 = soma_notas / max(1, len(indices))
-    return (media_10 / 10.0) * 4.0, max(0.0, 2.0 - (faltas * 0.65) - (imprecisas * 0.25)), max(0.0, (media_10 / 10.0) * 2.0), linhas, False, "", fim_q
+        return 0.0, 0.0, 0.0, linhas, True, mot, fim_q, ent_ok
+    med = soma / max(1, len(indices))
+    return (med / 10.0) * 4.0, max(0.0, 2.0 - (faltas * 0.65) - (imp * 0.25)), max(0.0, (med / 10.0) * 2.0), linhas, False, "", fim_q, ent_ok
 
-def fatiar_ciclos_reais(ass, ty, dur, banco, eh_mogiana=False):
-    dur_min = 4.6 if eh_mogiana else 3.8
+def fatiar_ciclos_reais(ass, ty, dur, banco, modo="GOIANO"):
+    dur_min = 4.6 if modo == "MOGIANA" else (3.4 if modo == "CURIO_PRAIA" else 3.8)
     if dur <= (dur_min * 1.65):
         return [(ass, ty, False)]
-    ultimo_num = sorted(banco.keys())[-1]
-    cortes_f = detectar_cortes_reais_quem(ass, banco[ultimo_num], dur_min)
-    ciclos, ini_f = [], 0
-    min_frames_rep = int(2.5 * 22050 / 512)
-    for idx_c, fim_f in enumerate(cortes_f):
+    ult = sorted(banco.keys())[-1]
+    cortes = detectar_cortes_reais_quem(ass, banco[ult], dur_min)
+    ciclos, ini_f, min_fr = [], 0, int(2.2 * 22050 / 512)
+    for idx_c, fim_f in enumerate(cortes):
         eh_rep = (idx_c > 0)
-        if eh_rep and (fim_f - ini_f) < min_frames_rep:
+        if eh_rep and (fim_f - ini_f) < min_fr:
             continue
-        f_start = max(0, ini_f - 6) if eh_rep else 0
-        f_end = min(len(ass), fim_f + 4)
-        y_start = int(len(ty) * (f_start / max(1, len(ass))))
-        y_end = int(len(ty) * (f_end / max(1, len(ass))))
-        ciclos.append((ass[f_start:f_end], ty[y_start:y_end], eh_rep))
+        fs, fe = (max(0, ini_f - 6) if eh_rep else 0), min(len(ass), fim_f + 4)
+        ys, ye = int(len(ty) * (fs / max(1, len(ass)))), int(len(ty) * (fe / max(1, len(ass))))
+        ciclos.append((ass[fs:fe], ty[ys:ye], eh_rep))
         ini_f = fim_f
     return ciclos
 
 def processar_julgamento(caminho_audio, dados_ficha):
     cat = dados_ficha["categoria"]
     eh_flauta = "Flauta" in cat
-    eh_mogiana = "Mogiana" in cat
-    pasta_cat = "FLAUTA" if eh_flauta else ("MOGIANA" if eh_mogiana else "GOIANO")
-
+    eh_curio = "Curio" in cat or "Curió" in cat
+    eh_pardo = "Pardo" in cat
+    eh_mog = "Mogiana" in cat
+    modo = "FLAUTA" if eh_flauta else ("CURIO_PRAIA" if eh_curio else ("MOGIANA" if eh_mog else "GOIANO"))
     y, sr = librosa.load(caminho_audio, sr=22050, mono=True, duration=900.0)
     tot_s = librosa.get_duration(y=y, sr=sr)
     eventos = agrupar_eventos(y, sr)
-    chamadas = sum(1 for i, f in eventos if 0.15 <= (f - i) / sr < 2.5)
-    cantos = [(i, f) for i, f in eventos if (f - i) / sr >= 2.5]
-    rel, est_l, harm_l, and_l, voz_l, validos, seq_4 = [], [], [], [], [], 0, 0
+    chamadas = sum(1 for i, f in eventos if 0.15 <= (f - i) / sr < 2.2)
+    cantos = [(i, f) for i, f in eventos if (f - i) / sr >= 2.2]
+    rel, est_l, harm_l, and_l, voz_l, validos = [], [], [], [], [], 0
+    c_val, e_val, c_rep_q, max_u, alerta = 0, 0, 0, 0, ""
 
     if eh_flauta:
         for idx, (ini, fim) in enumerate(cantos, 1):
             ty = y[ini:fim]
-            _, voz_bruta = extrair_vetor(ty, sr)
-            e_f, h_f, a_f, v_f, det = avaliar_canto_flauta(ty, sr, voz_bruta)
-            est_l.append(e_f); harm_l.append(h_f); and_l.append(a_f); voz_l.append(v_f)
-            validos += 1
-            rel.append(f"\n  [CANTO FLAUTA #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d}] -> {det} | Nota: {(e_f+h_f+a_f+v_f):.2f}/10.0")
+            _, vb = extrair_vetor(ty, sr)
+            ef, hf, af, vf, det = avaliar_canto_flauta(ty, sr, vb)
+            est_l.append(ef); harm_l.append(hf); and_l.append(af); voz_l.append(vf); validos += 1
+            rel.append(f"\n  [CANTO FLAUTA #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d}] -> {det} | Nota: {(ef+hf+af+vf):.2f}/10.0")
         mod = "C - CANTO FLAUTA (MELODIA LIVRE)"
     else:
-        banco = carregar_banco_mestres(pasta_cat)
+        banco = carregar_banco_mestres(modo, eh_curio=eh_curio)
+        if not banco:
+            return f"ERRO: Nenhuma nota mestre encontrada em notas_partitura/{modo}.", ""
         for idx, (ini, fim) in enumerate(cantos, 1):
             ty = np.pad(y[ini:fim], (0, int(0.25 * sr)), mode='constant')
             dur = (fim - ini) / sr
-            ass, voz_bruta = extrair_vetor(ty, sr)
-            q_voz = max(0.0, min(2.0, (voz_bruta - 0.95) * 2.4))
-            ciclos = fatiar_ciclos_reais(ass, ty, dur, banco, eh_mogiana)
-            rel.append(f"\n  [CANTO #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d} | Duracao: {dur:.2f}s | Ciclos: {len(ciclos)}]")
-            cantos_seq = 0
-            for c_i, (c_ass, c_y, eh_rep) in enumerate(ciclos, 1):
-                e_c, h_c, a_c, l_c, d_c, mt_c, _ = avaliar_bloco(c_ass, c_y, sr, banco, eh_mogiana, eh_rep)
-                ret_txt = "TI QUE TI" if eh_mogiana else "TI-TCHE-QUI"
-                tit = f"ABERTURA ({len(banco)} BLOCOS)" if not eh_rep else f"REPETICAO #{c_i-1} (RETORNO {ret_txt})"
-                rel.append(f"\n    >>> {tit} <<<\n" + "\n".join(l_c))
-                if d_c: rel.append(f"\n    -> DESCLASSIFICADO ({mt_c})\n")
+            ass, vb = extrair_vetor(ty, sr, eh_curio=eh_curio)
+            qv = max(0.0, min(2.0, (vb - 0.95) * 2.4))
+            ciclos = fatiar_ciclos_reais(ass, ty, dur, banco, modo)
+            rel.append(f"\n  [CANTADA #{idx} aos {int((ini/sr)//60):02d}:{int((ini/sr)%60):02d} | Duracao: {dur:.2f}s | Modulos: {len(ciclos)}]")
+            c_seq, m_rep = 0, 0
+            for c_i, (ca, cy, er) in enumerate(ciclos, 1):
+                ec, hc, ac, lc, dc, mc, _, eok = avaliar_bloco(ca, cy, sr, banco, modo, er)
+                ret = "TE TE / CORPO" if eh_curio else ("TI QUE TI" if eh_mog else "TI-TCHE-QUI")
+                tit = f"MODULO DE ENTRADA ({len(banco)} BLOCOS)" if not er else f"MODULO REPETICAO #{c_i-1} (RETORNO {ret})"
+                rel.append(f"\n    >>> {tit} <<<\n" + "\n".join(lc))
+                if dc: rel.append(f"\n    -> DESCLASSIFICADO ({mc})\n")
                 else:
-                    est_l.append(e_c); harm_l.append(h_c); and_l.append(a_c)
-                    if not eh_rep: voz_l.append(q_voz)
-                    validos += 1; cantos_seq += 1
-            if cantos_seq >= 4: seq_4 += 1
-        pref = "B" if eh_mogiana else "A"
-        mod = f"{pref}2 - COM REPETICAO" if (seq_4 >= 2 or validos >= 6) else f"{pref}1 - SEM REPETICAO"
+                    est_l.append(ec); harm_l.append(hc); and_l.append(ac)
+                    if not er:
+                        voz_l.append(qv); c_val += 1
+                        if eok: e_val += 1
+                    else: m_rep += 1
+                    validos += 1; c_seq += 1
+            max_u = max(max_u, c_seq)
+            if m_rep >= (4 if eh_pardo else 5): c_rep_q += 1
+        if eh_curio:
+            pct = (e_val / c_val * 100.0) if c_val > 0 else 0.0
+            if c_val > 0 and pct < 50.0:
+                alerta = f" [FORA DE REGULAMENTO - Entrada Ti tui em {pct:.0f}% (< 50%)]"
+            eh_rep = (c_rep_q >= 2) or (max_u >= (12 if eh_pardo else 15))
+            mod = ("REPETIDOR" if eh_rep else "NAO REPETIDOR") + alerta
+        else:
+            p = "B" if eh_mog else "A"
+            mod = f"{p}2 - COM REPETICAO" if (c_rep_q >= 1 or validos >= 6) else f"{p}1 - SEM REPETICAO"
 
-    q_est = sum(est_l)/len(est_l) if est_l else 0.0
-    q_har = sum(harm_l)/len(harm_l) if harm_l else 0.0
-    q_and = sum(and_l)/len(and_l) if and_l else 0.0
-    q_v = sum(voz_l)/len(voz_l) if voz_l else 0.0
-    nota_desemp = validos / 25.0
-    nota_final = q_est + q_har + q_and + q_v + nota_desemp
-
+    qe = sum(est_l)/len(est_l) if est_l else 0.0
+    qh = sum(harm_l)/len(harm_l) if harm_l else 0.0
+    qa = sum(and_l)/len(and_l) if and_l else 0.0
+    qv = sum(voz_l)/len(voz_l) if voz_l else 0.0
+    nd = validos / 25.0
+    nf = 0.0 if alerta else (qe + qh + qa + qv + nd)
     sumula = (
         f"============================================================================\n"
         f"SUMULA OFICIAL GRATANER - {cat}\n"
-        f"Data/Hora: {datetime.now(FUSO_BR).strftime('%d/%m/%Y %H:%M')} | Modalidade: {mod}\n"
+        f"Data/Hora: {datetime.now(FUSO_BR).strftime('%d/%m/%Y %H:%M')} | Enquadramento: {mod}\n"
         f"Passaro: {dados_ficha['passaro']} | Anilha: {dados_ficha['anilha']}\n"
         f"Proprietario: {dados_ficha['proprietario']} | Tempo: {int(tot_s//60):02d}m {int(tot_s%60):02d}s | Chamadas: {chamadas}\n"
         f"----------------------------------------------------------------------------{''.join(rel)}\n"
         f"----------------------------------------------------------------------------\n"
         f"APURACAO OFICIAL GRATANER:\n"
-        f"  a) Melodia / Partitura   (0 a 4.0) : +{q_est:.2f}\n"
-        f"  b) Pureza / Harmonia     (0 a 2.0) : +{q_har:.2f}\n"
-        f"  c) Andamento / Fluidez   (0 a 2.0) : +{q_and:.2f}\n"
-        f"  d) Voz Melodica/Maviosa  (0 a 2.0) : +{q_v:.2f}\n"
-        f"  (+) Nota Desempenho ({validos} cantos / 25): +{nota_desemp:.2f}\n"
-        f"NOTA FINAL OFICIAL GRATANER          : {nota_final:.2f} pontos\n"
+        f"  a) Melodia / Partitura   (0 a 4.0) : +{qe:.2f}\n"
+        f"  b) Coesao / Harmonia     (0 a 2.0) : +{qh:.2f}\n"
+        f"  c) Andamento / Fluidez   (0 a 2.0) : +{qa:.2f}\n"
+        f"  d) Voz Melodica/Maviosa  (0 a 2.0) : +{qv:.2f}\n"
+        f"  (+) Nota Desempenho ({validos} cantos / 25): +{nd:.2f}\n"
+        f"NOTA FINAL OFICIAL GRATANER          : {nf:.2f} pontos\n"
         f"============================================================================\n"
     )
-    caminho_salvo = os.path.join(PASTA_SUMULAS, f"sumula_{pasta_cat}_{dados_ficha['passaro'].replace(' ', '_')}_{datetime.now().strftime('%H%M%S')}.txt")
+    caminho_salvo = os.path.join(PASTA_SUMULAS, f"sumula_{modo}_{dados_ficha['passaro'].replace(' ', '_')}_{datetime.now(FUSO_BR).strftime('%H%M%S')}.txt")
     with open(caminho_salvo, "w", encoding="utf-8") as f:
         f.write(sumula)
     return sumula, caminho_salvo
