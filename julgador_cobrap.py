@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 import librosa
 import numpy as np
 from motor_acustico import extrair_vetor, carregar_banco_mestres, agrupar_eventos, buscar_melhor_mestre, avaliar_quem_mestres, detectar_cortes_reais_quem
+from juiz_curio import avaliar_batidas_praia
 
 warnings.filterwarnings("ignore")
 
@@ -39,15 +40,15 @@ def avaliar_bloco(bloco, y_bloco, sr, banco, modo="GOIANO", rep=False):
     for pos_i, num in enumerate(indices):
         tag = " [OBRIG]" if num in obrig else ""
         if num == ult:
-            custo, qtd, fim_q, ref_m = avaliar_quem_mestres(banco[ult], bloco, y_bloco, sr)
+            fn_fim = avaliar_batidas_praia if eh_cur else avaliar_quem_mestres
+            custo, qtd, fim_q, ref_m = fn_fim(banco[ult], bloco, y_bloco, sr)
             nome_n = banco[ult][0][1]
-            lim_fim = 0.49 if eh_cur else 0.41
-            piso_fim = 0.36 if eh_cur else 0.30
+            lim_fim, piso_fim = (0.54, 0.38) if eh_cur else (0.41, 0.30)
             if qtd < 2 or custo > lim_fim:
                 nota, st, desc, mot = 0.0, f"DESCLASSIFICADO ({qtd} {lbl_fim})", True, msg_desc
             else:
                 bonus = min(0.5, (qtd - 2) * 0.15) if eh_cur else 0.0
-                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - piso_fim) * 45.0) + bonus))
+                nota = max(0.0, min(10.0, 10.0 - max(0.0, (custo - piso_fim) * 40.0) + bonus))
                 st = f"OK ({qtd}x {lbl_fim} | Ref:{ref_m})" if nota >= 7.5 else f"SUJO ({qtd}x {lbl_fim} | Ref:{ref_m})"
                 if nota < 7.5: imp += 1
         else:
@@ -152,23 +153,7 @@ def processar_julgamento(caminho_audio, dados_ficha):
     qv = sum(voz_l)/len(voz_l) if voz_l else 0.0
     nd = validos / 25.0
     nf = 0.0 if alerta else (qe + qh + qa + qv + nd)
-    sumula = (
-        f"============================================================================\n"
-        f"SUMULA OFICIAL GRATANER - {cat}\n"
-        f"Data/Hora: {datetime.now(FUSO_BR).strftime('%d/%m/%Y %H:%M')} | Enquadramento: {mod}\n"
-        f"Passaro: {dados_ficha['passaro']} | Anilha: {dados_ficha['anilha']}\n"
-        f"Proprietario: {dados_ficha['proprietario']} | Tempo: {int(tot_s//60):02d}m {int(tot_s%60):02d}s | Chamadas: {chamadas}\n"
-        f"----------------------------------------------------------------------------{''.join(rel)}\n"
-        f"----------------------------------------------------------------------------\n"
-        f"APURACAO OFICIAL GRATANER:\n"
-        f"  a) Melodia / Partitura   (0 a 4.0) : +{qe:.2f}\n"
-        f"  b) Coesao / Harmonia     (0 a 2.0) : +{qh:.2f}\n"
-        f"  c) Andamento / Fluidez   (0 a 2.0) : +{qa:.2f}\n"
-        f"  d) Voz Melodica/Maviosa  (0 a 2.0) : +{qv:.2f}\n"
-        f"  (+) Nota Desempenho ({validos} cantos / 25): +{nd:.2f}\n"
-        f"NOTA FINAL OFICIAL GRATANER          : {nf:.2f} pontos\n"
-        f"============================================================================\n"
-    )
+    sumula = f"============================================================================\nSUMULA OFICIAL GRATANER - {cat}\nData/Hora: {datetime.now(FUSO_BR).strftime('%d/%m/%Y %H:%M')} | Enquadramento: {mod}\nPassaro: {dados_ficha['passaro']} | Anilha: {dados_ficha['anilha']}\nProprietario: {dados_ficha['proprietario']} | Tempo: {int(tot_s//60):02d}m {int(tot_s%60):02d}s | Chamadas: {chamadas}\n----------------------------------------------------------------------------{''.join(rel)}\n----------------------------------------------------------------------------\nAPURACAO OFICIAL GRATANER:\n  a) Melodia / Partitura   (0 a 4.0) : +{qe:.2f}\n  b) Coesao / Harmonia     (0 a 2.0) : +{qh:.2f}\n  c) Andamento / Fluidez   (0 a 2.0) : +{qa:.2f}\n  d) Voz Melodica/Maviosa  (0 a 2.0) : +{qv:.2f}\n  (+) Nota Desempenho ({validos} cantos / 25): +{nd:.2f}\nNOTA FINAL OFICIAL GRATANER          : {nf:.2f} pontos\n============================================================================\n"
     caminho_salvo = os.path.join(PASTA_SUMULAS, f"sumula_{modo}_{dados_ficha['passaro'].replace(' ', '_')}_{datetime.now(FUSO_BR).strftime('%H%M%S')}.txt")
     with open(caminho_salvo, "w", encoding="utf-8") as f:
         f.write(sumula)
