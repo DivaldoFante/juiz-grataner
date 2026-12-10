@@ -67,12 +67,12 @@ def avaliar_bloco(bloco, y_bloco, sr, banco, modo="GOIANO", rep=False):
     return (med / 10.0) * 4.0, max(0.0, 2.0 - (faltas * 0.65) - (imp * 0.25)), max(0.0, (med / 10.0) * 2.0), linhas, False, "", fim_q, ent_ok
 
 def fatiar_ciclos_reais(ass, ty, dur, banco, modo="GOIANO"):
-    dur_min = 4.6 if modo == "MOGIANA" else (3.4 if modo == "CURIO_PRAIA" else 3.8)
+    dur_min = 4.6 if modo == "MOGIANA" else (4.1 if modo == "CURIO_PRAIA" else 3.8)
     if dur <= (dur_min * 1.65):
         return [(ass, ty, False)]
     ult = sorted(banco.keys())[-1]
     cortes = detectar_cortes_reais_quem(ass, banco[ult], dur_min)
-    ciclos, ini_f, min_fr = [], 0, int(2.2 * 22050 / 512)
+   ciclos, ini_f, min_fr = [], 0, int(3.2 * 22050 / 512)
     for idx_c, fim_f in enumerate(cortes):
         eh_rep = (idx_c > 0)
         if eh_rep and (fim_f - ini_f) < min_fr:
