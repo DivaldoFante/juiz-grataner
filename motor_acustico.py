@@ -9,14 +9,16 @@ PASTA_BASE_PARTITURA = os.path.join(BASE_DIR, "notas_partitura")
 def ordem_natural(texto):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', texto)]
 
-def extrair_vetor(y, sr):
+def extrair_vetor(y, sr, eh_curio=False):
+    f_min = 1100 if eh_curio else 1800
+    f_max = 7500 if eh_curio else 10000
     stft = np.abs(librosa.stft(y))
-    stft[librosa.fft_frequencies(sr=sr) < 1800, :] = 0
-    mel = librosa.feature.melspectrogram(S=stft**2, sr=sr, n_mels=40, fmin=1800, fmax=10000)
+    stft[librosa.fft_frequencies(sr=sr) < f_min, :] = 0
+    mel = librosa.feature.melspectrogram(S=stft**2, sr=sr, n_mels=40, fmin=f_min, fmax=f_max)
     voz = max(1.2, min(2.0, 2.0 - (np.mean(librosa.feature.spectral_flatness(S=stft + 1e-6)) * 10.0)))
     return mel.T, voz
 
-def carregar_banco_mestres(subpasta_categoria="GOIANO"):
+def carregar_banco_mestres(subpasta_categoria="GOIANO", eh_curio=False):
     pasta_cat = os.path.join(PASTA_BASE_PARTITURA, subpasta_categoria)
     if not os.path.exists(pasta_cat):
         pasta_cat = PASTA_BASE_PARTITURA
@@ -35,10 +37,9 @@ def carregar_banco_mestres(subpasta_categoria="GOIANO"):
                 continue
             y, sr = librosa.load(caminho_arq, sr=22050, mono=True)
             y_limpo, _ = librosa.effects.trim(y, top_db=30)
-            ass, _ = extrair_vetor(y_limpo, sr)
+            ass, _ = extrair_vetor(y_limpo, sr, eh_curio=eh_curio)
             banco.setdefault(idx, []).append((nome_mestre, os.path.splitext(f)[0], ass))
     return banco
-
 
 def agrupar_eventos(y, sr):
     brutos = librosa.effects.split(y, top_db=30, frame_length=2048, hop_length=512)
