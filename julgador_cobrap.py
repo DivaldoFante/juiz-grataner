@@ -72,7 +72,7 @@ def fatiar_ciclos_reais(ass, ty, dur, banco, modo="GOIANO"):
         return [(ass, ty, False)]
     ult = sorted(banco.keys())[-1]
     cortes = detectar_cortes_reais_quem(ass, banco[ult], dur_min)
-   ciclos, ini_f, min_fr = [], 0, int(3.2 * 22050 / 512)
+    ciclos, ini_f, min_fr = [], 0, int(3.2 * 22050 / 512)
     for idx_c, fim_f in enumerate(cortes):
         eh_rep = (idx_c > 0)
         if eh_rep and (fim_f - ini_f) < min_fr:
